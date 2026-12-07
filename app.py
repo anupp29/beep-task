@@ -5,6 +5,7 @@ from flask import Flask, jsonify, request
 from jobfeed.feed import load, search
 
 app = Flask(__name__)
+app.url_map.strict_slashes = False
 
 DATA_PATH = os.environ.get(
     "JOBS_DATA_PATH",
@@ -54,7 +55,7 @@ def jobs_endpoint():
     if (city and len(city) > MAX_QUERY_LEN) or (q and len(q) > MAX_QUERY_LEN):
         return jsonify({"error": f"Query parameters must be <= {MAX_QUERY_LEN} characters"}), 400
 
-    fresher_raw = request.args.get("fresher_only", "true").strip().lower()
+    fresher_raw = (request.args.get("fresher_only") or "true").strip().lower()
     if fresher_raw in ("true", "1", "yes"):
         fresher_only = True
     elif fresher_raw in ("false", "0", "no"):
@@ -62,8 +63,8 @@ def jobs_endpoint():
     else:
         return jsonify({"error": "Invalid fresher_only parameter; expected true or false"}), 400
 
-    limit_raw = request.args.get("limit")
-    offset_raw = request.args.get("offset", "0")
+    limit_raw = (request.args.get("limit") or "").strip() or None
+    offset_raw = (request.args.get("offset") or "").strip() or "0"
     try:
         offset = int(offset_raw)
         if offset < 0:

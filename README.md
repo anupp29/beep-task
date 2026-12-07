@@ -9,7 +9,7 @@ Production-hardened backend solution for the **Beep Engineering Hiring Task**. F
 | Component | Root Cause | Production Fix |
 | :--- | :--- | :--- |
 | `normalize_city()` | Case-sensitive `CITY_ALIASES.get(c, ...)` missed `"Bangalore"`, `"PUNE"`, extra whitespace, and qualifiers. | Null-safe whitespace collapsing, qualifier stripping (`(Hybrid)`, `, State`, ` - Remote`, `/NCR`), deterministic `CITY_ALIASES` lookup, and possessive casing fix (`"St. John's"`). |
-| `min_years()` | Used `nums[-1]` instead of `nums[0]`, excluding `"0-2 yrs"` and `"1-3 years"` freshers. | Uses lowest bound (`nums[0]`), handles decimals (`"1.5-3 yrs"`), months (`"6-12 months"` → `0.5`, `"1 year 6 months"` → `1.5`), upper bounds (`"up to 2 years"` → `0`), batch years (`"2025/2026 batch"` → `None`), and negated phrases (`"freshers not eligible"`). |
+| `min_years()` | Used `nums[-1]` instead of `nums[0]`, excluding `"0-2 yrs"` and `"1-3 years"` freshers. | Uses lowest bound (`nums[0]`), handles decimals (`"1.5-3 yrs"`), months (`"6-12 months"` → `0.5`, `"1 year 6 months"` → `1.5`), prefix upper bounds (`"up to 2 years"` → `0`, `"3+ years (max 6 years)"` → `3`), batch years (`"2025/2026 batch"` → `None`), negative/Inf/NaN guards, and negated/graduate phrasing (`"3-5 years, CS graduate"` → `3`, `"Graduate"` → `0`). |
 | `dedupe()` | Case-sensitive `(company, title, city)` missed case/alias duplicates and tracking params. | Null-safe, whitespace-collapsed `(company, title, normalized_city)` key plus canonical URL deduplication (strips `utm_*`, `fbclid`, `gclid`, `ref`, etc. while preserving functional query params like `?id=1`). |
 
 ---
@@ -25,14 +25,14 @@ Production-hardened backend solution for the **Beep Engineering Hiring Task**. F
 
 ## Measured Latency & Dataset Stats
 
-Benchmarked locally on Python 3.12 (`data/jobs.json` → **325** raw posts → **231** deduped → **164** fresher posts):
+Benchmarked on Python 3.12 (`data/jobs.json` → **325** raw posts → **231** deduped → **164** fresher posts):
 
-| Workload | Measured Latency |
-| :--- | :--- |
-| `search(jobs, city="Pune", role_contains="analyst")` (`n = 325`, 100-run avg) | **6.65 ms** |
-| `GET /jobs?city=Pune&q=analyst` (cached `_get_jobs()`, 100-run avg) | **7.16 ms** |
-| Synthetic `search()` (`n = 10,000`) | **152.9 ms** |
-| Synthetic `search()` (`n = 100,000`) | **1407.5 ms** |
+| Workload | Throughput | p50 | p95 | p99 | Max |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `search()` local (`5,000` runs on `325` rows) | **136.3 req/s** | **6.92 ms** | **9.93 ms** | **11.97 ms** | `41.45 ms` |
+| `GET /jobs?city=Pune&q=analyst` local (`5,000` runs) | **134.1 req/s** | **7.15 ms** | **9.61 ms** | **11.23 ms** | `83.90 ms` |
+| Live Vercel HTTPS (`500` runs @ `10` concurrent, `497/500` OK) | **12.5 req/s** | **627.3 ms** | **1210.9 ms** | **1880.8 ms** | `3055.0 ms` |
+| Synthetic `search()` single-run (`n = 10,000` / `100,000`) | — | `152.9 ms` / `1407.5 ms` | — | — | — |
 
 ---
 
@@ -45,7 +45,7 @@ Benchmarked locally on Python 3.12 (`data/jobs.json` → **325** raw posts → *
   - `limit`, `offset` (optional): validated pagination (`400` JSON error on invalid bounds or queries `> 200` chars)
   - Response: `{"count": int, "total": int, "jobs": [...]}`
 - **`GET /health`** — Returns `{"status": "ok", "total_raw": 325}`
-- **Production features:** `threading.Lock`-guarded `mtime` file cache, CORS headers, JSON `400`/`404`/`500` handlers, `JOBS_DATA_PATH` env override, `Procfile` (`gunicorn app:app`), and `vercel.json`.
+- **Production features:** `strict_slashes = False` (`/jobs` and `/jobs/`), empty optional param tolerance (`?limit=&offset=&fresher_only=`), `threading.Lock`-guarded `mtime` file cache, CORS headers, JSON `400`/`404`/`500` handlers, `JOBS_DATA_PATH` env override, `Procfile` (`gunicorn app:app`), and `vercel.json`.
 
 ---
 

@@ -23,6 +23,9 @@ def test_min_years_edge_cases():
     assert min_years("Entry-Level") == 0
     assert min_years("2026 batch") is None
     assert min_years("2025/2026 batch") is None
+    assert min_years("-1 years") is None
+    assert min_years(float("inf")) is None
+    assert min_years(float("nan")) is None
     assert min_years(None) is None
     assert min_years("") is None
 
@@ -97,6 +100,9 @@ def test_api_production_features():
     assert client.get("/jobs?limit=0").status_code == 400
     assert client.get("/jobs?fresher_only=maybe").status_code == 400
     assert client.get(f"/jobs?q={'a' * 201}").status_code == 400
+    # Trailing slashes and empty HTML-form optional params work cleanly
+    assert client.get("/jobs/?limit=&offset=&fresher_only=").status_code == 200
+    assert client.get("/health/").status_code == 200
 
     missing = client.get("/does-not-exist")
     assert missing.status_code == 404

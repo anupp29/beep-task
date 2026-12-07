@@ -1,5 +1,6 @@
 """Tiny job feed for freshers. Read data/jobs.json, clean it, and filter it."""
 import json
+import math
 import re
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -96,10 +97,12 @@ def min_years(experience):
     if experience is None:
         return None
     if isinstance(experience, (int, float)) and not isinstance(experience, bool):
-        return experience if experience >= 0 else None
+        return experience if math.isfinite(experience) and experience >= 0 else None
 
     e = _clean_text(experience).lower()
     if not e:
+        return None
+    if re.match(r"^-\s*\d", e):
         return None
 
     has_rejection = bool(_NOT_FRESHER_RE.search(e))
