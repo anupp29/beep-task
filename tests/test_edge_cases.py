@@ -14,8 +14,12 @@ def test_min_years_edge_cases():
     assert min_years("1.5 - 3 years") == 1.5
     assert min_years("up to 2 years") == 0
     assert min_years("< 2 years") == 0
+    assert min_years("3+ years (max 6 years)") == 3
     assert min_years("Freshers not eligible, 4-6 years") == 4
     assert min_years("2-4 years (freshers do not apply)") == 2
+    assert min_years("3-5 years, CS graduate") == 3
+    assert min_years("Graduate") == 0
+    assert min_years("Fresh Graduate") == 0
     assert min_years("Entry-Level") == 0
     assert min_years("2026 batch") is None
     assert min_years("2025/2026 batch") is None

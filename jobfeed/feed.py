@@ -34,15 +34,18 @@ _NOT_FRESHER_RE = re.compile(
     r"|freshers?\s+(?:not\s+eligible|need\s+not\s+apply|do\s+not\s+apply|should\s+not\s+apply|not\s+allowed))\b"
 )
 _FRESHER_RE = re.compile(
-    r"\b(?:freshers?|interns?|internship|entry[\s-]?level|trainee|graduate)\b"
+    r"\b(?:freshers?|interns?|internship|entry[\s-]?level|trainee|(?:fresh|recent|new)\s+graduate)\b"
 )
+_GRADUATE_RE = re.compile(r"\bgraduate\b")
 _YEAR_MONTH_COMBO_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(?:years?|yrs?)\s*(?:and\s*)?(\d+(?:\.\d+)?)\s*(?:months?|mos?)\b"
 )
 _MONTH_RANGE_RE = re.compile(
     r"(\d+(?:\.\d+)?)(?:\s*(?:-|to)\s*(\d+(?:\.\d+)?))?\s*(?:months?|mos?)\b"
 )
-_UP_TO_RE = re.compile(r"\b(?:up\s*to|upto|max(?:imum)?|under|below|less\s+than)\b|<")
+_UP_TO_PREFIX_RE = re.compile(
+    r"^\s*(?:(?:up\s*to|upto|max(?:imum)?|under|below|less\s+than)\b|<)"
+)
 _YEARS_NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 _BATCH_CONTEXT_RE = re.compile(r"\b(?:batch|passout|grad|graduate)\b")
 _CALENDAR_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
@@ -120,10 +123,12 @@ def min_years(experience):
     cleaned = _MONTH_RANGE_RE.sub(_months_to_years, cleaned)
     nums = _YEARS_NUM_RE.findall(cleaned)
     if not nums:
+        if not has_rejection and _GRADUATE_RE.search(e):
+            return 0
         return None
 
     # Upper-bound-only phrasing ("up to 2 years", "< 2 years") accepts 0 years
-    if _UP_TO_RE.search(cleaned) and not re.search(r"\d\s*(?:-|to)\s*\d", cleaned):
+    if _UP_TO_PREFIX_RE.search(cleaned) and not re.search(r"\d\s*(?:-|to)\s*\d", cleaned):
         return 0
 
     val = float(nums[0])
