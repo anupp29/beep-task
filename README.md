@@ -5,6 +5,8 @@ Backend solution for the Beep engineering task. Fixes the three failing tests in
 - **Live API:** https://beep-task-anuppatil.vercel.app/jobs?city=Pune&q=analyst
 - **Health Check:** https://beep-task-anuppatil.vercel.app/health
 
+![Live API Response](docs/live-api.png)
+
 ## What was broken and how it is fixed
 
 | Function | Bug in starter code | Fix |
