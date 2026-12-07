@@ -18,7 +18,7 @@ Production-hardened backend solution for the **Beep Engineering Hiring Task**. F
 
 - **Deterministic city normalization (no fuzzy guessing):** Deliberately avoided `difflib`/edit-distance matching on city names because similarity thresholds silently corrupt distinct real cities (e.g., `"Mangalore"` → `"Bengaluru"` at `0.89` similarity).
 - **Zero-config alias map:** Kept `CITY_ALIASES` in `jobfeed/feed.py` (with an optional `aliases=` parameter on `normalize_city`) instead of an external config file to eliminate deployment drift while preserving runtime extensibility.
-- **Preserved all starter contracts:** Kept `load`, `normalize_city`, `min_years`, `is_fresher`, `dedupe`, `fresher_feed`, and `tests/test_feed.py` untouched for hidden-test compatibility; added `pyproject.toml` (`pythonpath = ["."]`) so standalone `pytest` works identically locally and in CI.
+- **Preserved all starter contracts:** Kept `load`, `normalize_city`, `min_years`, `is_fresher`, `dedupe`, `fresher_feed`, and `tests/test_feed.py` untouched for hidden-test compatibility; added `pytest.ini` (`pythonpath = .`) so standalone `pytest` works identically locally and in CI.
 - **Honest scaling limit:** `search()` executes deduplication and normalization per call (`O(N)`). This is ~7 ms at the dataset's 325-row scale; for 100k+ records in high-QPS production, deduplication and city-bucket indexing would move to ingest/cache-refresh time (`_get_jobs()`).
 
 ---
@@ -81,6 +81,6 @@ curl "http://localhost:5000/jobs?city=Pune&q=analyst"
 ├── NOTES.md                   # Concise 9-line summary of fixes & tradeoffs
 ├── Procfile                   # Render / Railway gunicorn entrypoint
 ├── vercel.json                # Vercel Python deployment routing
-├── pyproject.toml             # Pytest pythonpath configuration
+├── pytest.ini                 # Pytest pythonpath configuration
 └── requirements.txt
 ```
