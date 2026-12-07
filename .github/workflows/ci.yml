@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   test:
@@ -19,5 +20,43 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
-      - name: Run tests
+      - name: Run unit, API, and edge-case tests
         run: pytest -v
+
+  live-endpoint-check:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify live Vercel deployment endpoints
+        run: |
+          python - <<'EOF'
+          import json, time, urllib.error, urllib.request
+
+          BASE = "https://beep-task-anuppatil.vercel.app"
+
+          def get(path):
+              req = urllib.request.Request(BASE + path, method="GET")
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as r:
+                      return r.status, json.loads(r.read().decode("utf-8"))
+              except urllib.error.HTTPError as e:
+                  return e.code, json.loads(e.read().decode("utf-8"))
+
+          for attempt in range(3):
+              s, b = get("/health")
+              if s == 200 and b.get("status") == "ok":
+                  break
+              time.sleep(10)
+          assert s == 200 and b == {"status": "ok", "total_raw": 325}, (s, b)
+
+          s, b = get("/jobs?city=Pune&q=analyst")
+          assert s == 200 and b["count"] == 1 and b["jobs"][0]["id"] == "J156", (s, b)
+
+          s, b = get("/jobs?city=bangalore&limit=2")
+          assert s == 200 and b["count"] == 2 and all(j["city"] == "Bengaluru" for j in b["jobs"]), (s, b)
+
+          s, b = get("/jobs?limit=0")
+          assert s == 400 and "error" in b, (s, b)
+          print("Live Vercel endpoint checks passed.")
+          EOF
