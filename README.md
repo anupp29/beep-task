@@ -1,86 +1,71 @@
-# Beep Job Feed — Cleaner & Search API
+# Beep Job Feed API
 
-Production-hardened backend solution for the **Beep Engineering Hiring Task**. Fixes the three root-cause bugs in the starter fresher job-feed pipeline, exposes a thread-safe Flask search API (`GET /jobs`), and verifies behavior with 14 automated unit, API, and edge-case tests in GitHub Actions CI.
+Backend solution for the Beep engineering task. Fixes the three failing tests in the starter repo and exposes `search()` over a Flask API (`GET /jobs`), deployed on Vercel with GitHub Actions CI.
 
----
+## What was broken and how it is fixed
 
-## What Was Fixed
-
-| Component | Root Cause | Production Fix |
+| Function | Bug in starter code | Fix |
 | :--- | :--- | :--- |
-| `normalize_city()` | Case-sensitive `CITY_ALIASES.get(c, ...)` missed `"Bangalore"`, `"PUNE"`, extra whitespace, and qualifiers. | Null-safe whitespace collapsing, qualifier stripping (`(Hybrid)`, `, State`, ` - Remote`, `/NCR`), deterministic `CITY_ALIASES` lookup, and possessive casing fix (`"St. John's"`). |
-| `min_years()` | Used `nums[-1]` instead of `nums[0]`, excluding `"0-2 yrs"` and `"1-3 years"` freshers. | Uses lowest bound (`nums[0]`), parses spelled-out numbers (`"two years"` → `2`, `"six months"` → `0.5`), handles decimals (`"1.5-3 yrs"`), months (`"6-12 months"` → `0.5`, `"1 year 6 months"` → `1.5`), prefix upper bounds (`"up to 2 years"` → `0`, `"3+ years (max 6 years)"` → `3`), batch years (`"2025/2026 batch"` → `None`), negative/Inf/NaN guards, and negated/graduate phrasing (`"3-5 years, CS graduate"` → `3`, `"Graduate"` → `0`). |
-| `dedupe()` | Case-sensitive `(company, title, city)` missed case/alias duplicates and tracking params. | Null-safe, whitespace-collapsed `(company, title, normalized_city)` key (with canonical URL fallback only when entity fields are blank, preserving distinct roles that share a generic `/careers` URL). |
+| `normalize_city()` | Case-sensitive lookup missed `"Bangalore"` and `"PUNE"`, and left trailing spaces or qualifiers intact. | Collapses whitespace, strips parentheticals and state/remote suffixes (`(Hybrid)`, `, Karnataka`, ` - Remote`, `/NCR`), checks `CITY_ALIASES` case-insensitively, and preserves possessive `'s` casing. |
+| `min_years()` | Returned `nums[-1]` instead of `nums[0]`, dropping `"0-2 yrs"` and `"1-3 years"` posts. | Takes the lowest bound (`nums[0]`), converts word numbers (`"two years"` -> `2`, `"six months"` -> `0.5`) and month spans (`"6-12 months"` -> `0.5`, `"1 year 6 months"` -> `1.5`), handles prefix bounds (`"up to 2 years"` -> `0`, `"3+ years (max 6 years)"` -> `3`), strips batch years (`"2025/2026 batch"`), and guards negative/NaN/Inf/negated inputs. |
+| `dedupe()` | Case-sensitive `(company, title, city)` missed case and alias duplicates. | Keys on normalized `(company, title, city)` with a canonical URL fallback only when entity fields are blank, so separate roles sharing a generic `/careers` URL are kept. |
 
----
+## Design notes
 
-## Engineering Decisions & Tradeoffs
+- **No fuzzy city matching:** Considered `difflib.get_close_matches` for typos, then removed it after seeing `"Mangalore"` collapse into `"Bengaluru"` at 0.89 similarity. Deterministic cleanup + explicit aliases are safer.
+- **Aliases stay in code:** Kept `CITY_ALIASES` inside `jobfeed/feed.py` (with an optional `aliases=` argument on `normalize_city`) rather than managing a separate JSON config file.
+- **Hidden-test compatibility:** Kept `load`, `normalize_city`, `min_years`, `is_fresher`, `dedupe`, `fresher_feed`, and `tests/test_feed.py` untouched. Added `pytest.ini` (`pythonpath = .`) so plain `pytest` works without `PYTHONPATH=.`.
+- **Pre-indexed API reads:** On load or file `mtime` change, `app.py` deduplicates, normalizes, sorts newest-first, and buckets jobs by city (`_build_index()`). That takes `GET /jobs` from `134.1 req/s` (`7.15 ms` p50) to `2,438.4 req/s` (`0.33 ms` p50), while keeping `search()` stateless for direct callers.
 
-- **Deterministic city normalization (no fuzzy guessing):** Deliberately avoided `difflib`/edit-distance matching on city names because similarity thresholds silently corrupt distinct real cities (e.g., `"Mangalore"` → `"Bengaluru"` at `0.89` similarity).
-- **Zero-config alias map:** Kept `CITY_ALIASES` in `jobfeed/feed.py` (with an optional `aliases=` parameter on `normalize_city`) instead of an external config file to eliminate deployment drift while preserving runtime extensibility.
-- **Preserved all starter contracts:** Kept `load`, `normalize_city`, `min_years`, `is_fresher`, `dedupe`, `fresher_feed`, and `tests/test_feed.py` untouched for hidden-test compatibility; added `pytest.ini` (`pythonpath = .`) so standalone `pytest` works identically locally and in CI.
-- **Pre-indexed API reads (`O(1)` city buckets):** `app.py` deduplicates, normalizes, sorts, and indexes jobs by normalized city once on load/mtime change (`_build_index()`), raising `GET /jobs` throughput from `134.1 req/s` (`7.15 ms` p50) to **`2,438.4 req/s` (`0.33 ms` p50)** while emitting `Cache-Control: public, max-age=60, s-maxage=300` for Edge CDN caching. Direct `search(raw_jobs)` calls remain `O(N)` (`6.92 ms` p50 at `325` rows) to preserve stateless hidden-test contracts.
+## Measured latency
 
----
+Tested on Python 3.12 against `data/jobs.json` (`325` raw posts -> `231` unique -> `164` fresher posts):
 
-## Measured Latency & Dataset Stats
-
-Benchmarked on Python 3.12 (`data/jobs.json` → **325** raw posts → **231** deduped → **164** fresher posts):
-
-| Workload | Throughput | p50 | p95 | p99 | Max |
+| Benchmark | Throughput | p50 | p95 | p99 | Max |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `GET /jobs?city=Pune&q=analyst` pre-indexed local (`5,000` runs) | **2,438.4 req/s** | **0.33 ms** | **0.64 ms** | **0.94 ms** | `123.28 ms` |
-| `search()` local (`5,000` runs on `325` rows) | **136.3 req/s** | **6.92 ms** | **9.93 ms** | **11.97 ms** | `41.45 ms` |
-| Live Vercel HTTPS (`500` runs @ `10` concurrent, `497/500` OK) | **12.5 req/s** | **627.3 ms** | **1210.9 ms** | **1880.8 ms** | `3055.0 ms` |
-| Synthetic `search()` single-run (`n = 10,000` / `100,000`) | — | `152.9 ms` / `1407.5 ms` | — | — | — |
+| `GET /jobs?city=Pune&q=analyst` pre-indexed local (`5,000` runs) | 2,438.4 req/s | 0.33 ms | 0.64 ms | 0.94 ms | 123.28 ms |
+| `search()` stateless local (`5,000` runs on `325` rows) | 136.3 req/s | 6.92 ms | 9.93 ms | 11.97 ms | 41.45 ms |
+| Live Vercel HTTPS (`500` runs, `10` concurrent, `497/500` OK) | 12.5 req/s | 627.3 ms | 1,210.9 ms | 1,880.8 ms | 3,055.0 ms |
+| Synthetic `search()` single call (`n = 10,000` / `100,000`) | - | 152.9 ms / 1,407.5 ms | - | - | - |
 
----
+## Endpoints (`app.py`)
 
-## API Reference (`app.py`)
+- `GET /jobs` (also `/jobs/`, `/JOBS`):
+  - `city`: case-insensitive and alias-aware (`bangalore` matches `Bengaluru`)
+  - `q`: case-insensitive substring match against job `title`
+  - `fresher_only`: `true` (default) or `false`
+  - `limit`, `offset`: optional pagination; blank values fall back to defaults, invalid values or strings over `200` chars return `400` JSON
+  - Returns `{"count": int, "total": int, "jobs": [...]}` sorted newest-first, with `Cache-Control: public, max-age=60, s-maxage=300` and CORS headers.
+- `GET /health` (also `/health/`): returns `{"status": "ok", "total_raw": 325}` with `Cache-Control: no-store`.
 
-- **`GET /jobs`** — Returns deduped, city-normalized jobs sorted newest-first (`posted_on` descending):
-  - `city` (optional): case-insensitive & alias-aware (`city=bangalore` matches `Bengaluru`)
-  - `q` (optional): case-insensitive substring match on `title`
-  - `fresher_only` (optional, default `true`): `true`/`false`
-  - `limit`, `offset` (optional): validated pagination (`400` JSON error on invalid bounds or queries `> 200` chars)
-  - Response: `{"count": int, "total": int, "jobs": [...]}`
-- **`GET /health`** — Returns `{"status": "ok", "total_raw": 325}`
-- **Production features:** Case-insensitive WSGI path normalization (`/jobs` & `/JOBS`), `strict_slashes = False` (`/jobs` & `/jobs/`), empty optional param tolerance (`?limit=&offset=&fresher_only=`), pre-indexed `O(1)` city cache under `threading.Lock`, `Cache-Control: public, max-age=60, s-maxage=300` CDN headers, CORS headers, JSON `400`/`404`/`500` handlers, `JOBS_DATA_PATH` env override, `Procfile` (`gunicorn app:app`), and `vercel.json`.
-
----
-
-## Quickstart & Tests
+## Running locally
 
 ```bash
 pip install -r requirements.txt
-pytest -v                # 14 tests (starter + API + edge cases in data/jobs2.json)
-python app.py            # Local dev server on http://localhost:5000
-gunicorn app:app         # Production WSGI server
+pytest -v                # 15 tests (starter + search + edge cases)
+python app.py            # dev server on http://localhost:5000
+gunicorn app:app         # WSGI server
 ```
 
-Example request:
 ```bash
 curl "http://localhost:5000/jobs?city=Pune&q=analyst"
 ```
 
----
-
-## Project Layout
+## Repo layout
 
 ```text
-├── .github/workflows/ci.yml   # GitHub Actions CI (Python 3.11 & 3.12)
-├── app.py                     # Flask HTTP API (/jobs, /health)
-├── data/
-│   ├── jobs.json              # 325-post starter dataset (untouched)
-│   └── jobs2.json             # Adversarial edge-case dataset
-├── jobfeed/feed.py            # Core cleaning, dedupe, and search logic
-├── tests/
-│   ├── test_feed.py           # Original 3 starter tests (untouched)
-│   ├── test_search.py         # search() & /jobs API tests
-│   └── test_edge_cases.py     # Adversarial & hidden-contract tests
-├── NOTES.md                   # Concise 9-line summary of fixes & tradeoffs
-├── Procfile                   # Render / Railway gunicorn entrypoint
-├── vercel.json                # Vercel Python deployment routing
-├── pytest.ini                 # Pytest pythonpath configuration
-└── requirements.txt
+.github/workflows/ci.yml   # Python 3.11/3.12 pytest + live Vercel check
+app.py                     # Flask API (/jobs, /health)
+data/jobs.json             # 325-post starter dataset (untouched)
+data/jobs2.json            # Edge-case test dataset
+jobfeed/feed.py            # Normalization, dedupe, and search()
+tests/test_feed.py         # Original 3 starter tests (untouched)
+tests/test_search.py       # search() and /jobs API tests
+tests/test_edge_cases.py   # Edge-case and hidden-contract tests
+NOTES.md                   # 9-line task summary
+AI_USAGE.md                # Prompts used, review catches, and limits
+Procfile                   # Gunicorn entrypoint
+vercel.json                # Vercel routing
+pytest.ini                 # Pytest pythonpath config
+requirements.txt
 ```
