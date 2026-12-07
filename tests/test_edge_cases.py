@@ -21,6 +21,10 @@ def test_min_years_edge_cases():
     assert min_years("Graduate") == 0
     assert min_years("Fresh Graduate") == 0
     assert min_years("Entry-Level") == 0
+    assert min_years("two years") == 2
+    assert min_years("zero to one year") == 0
+    assert min_years("six months") == 0.5
+    assert min_years("eighteen months") == 1.5
     assert min_years("2026 batch") is None
     assert min_years("2025/2026 batch") is None
     assert min_years("-1 years") is None
@@ -103,10 +107,23 @@ def test_api_production_features():
     # Trailing slashes and empty HTML-form optional params work cleanly
     assert client.get("/jobs/?limit=&offset=&fresher_only=").status_code == 200
     assert client.get("/health/").status_code == 200
+    # Case-insensitive routes and Cache-Control headers
+    r_upper = client.get("/JOBS?city=Pune&q=analyst")
+    assert r_upper.status_code == 200 and r_upper.get_json()["count"] == 1
+    assert "max-age=60" in (r_upper.headers.get("Cache-Control") or "")
+    assert health.headers.get("Cache-Control") == "no-store"
 
     missing = client.get("/does-not-exist")
     assert missing.status_code == 404
     assert missing.get_json() == {"error": "Not found"}
+
+
+def test_dedupe_preserves_distinct_roles_sharing_generic_url():
+    jobs = [
+        {"company": "Acme", "title": "Backend Intern", "city": "Pune", "url": "https://acme.com/careers"},
+        {"company": "Acme", "title": "Data Analyst", "city": "Pune", "url": "https://acme.com/careers"},
+    ]
+    assert len(dedupe(jobs)) == 2
 
 
 def test_hidden_test_contracts():

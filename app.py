@@ -1,41 +1,89 @@
 """Flask API for the Beep job feed. Run: python app.py"""
+from collections import defaultdict
 import os
 import threading
 from flask import Flask, jsonify, request
-from jobfeed.feed import load, search
+from jobfeed.feed import _clean_text, dedupe, is_fresher, load, normalize_city
 
 app = Flask(__name__)
 app.url_map.strict_slashes = False
+
+
+class _LowercasePathMiddleware:
+    """Normalize HTTP path casing (e.g. /JOBS -> /jobs) at the WSGI boundary."""
+
+    def __init__(self, wsgi_app):
+        self.wsgi_app = wsgi_app
+
+    def __call__(self, environ, start_response):
+        path = environ.get("PATH_INFO")
+        if path:
+            environ["PATH_INFO"] = path.lower()
+        return self.wsgi_app(environ, start_response)
+
+
+app.wsgi_app = _LowercasePathMiddleware(app.wsgi_app)
 
 DATA_PATH = os.environ.get(
     "JOBS_DATA_PATH",
     os.path.join(os.path.dirname(__file__), "data", "jobs.json"),
 )
 MAX_QUERY_LEN = 200
-_CACHE = {"mtime": None, "jobs": []}
+_CACHE = {"path": None, "mtime": None, "raw_count": 0, "index": None}
 _CACHE_LOCK = threading.Lock()
 
 
-def _get_jobs():
-    mtime = os.path.getmtime(DATA_PATH)
+def _build_index(raw_jobs):
+    """Deduplicate, normalize, sort newest-first, and pre-index jobs by city once on load."""
+    cleaned = [dict(j, city=normalize_city(j.get("city"))) for j in dedupe(raw_jobs)]
+    cleaned.sort(key=lambda j: str(j.get("posted_on") or ""), reverse=True)
+
+    fresher = [j for j in cleaned if is_fresher(j)]
+    by_city_all = defaultdict(list)
+    by_city_fresher = defaultdict(list)
+    for j in cleaned:
+        c = j["city"].lower()
+        by_city_all[c].append(j)
+        if is_fresher(j):
+            by_city_fresher[c].append(j)
+
+    return {
+        "all": cleaned,
+        "fresher": fresher,
+        "by_city_all": dict(by_city_all),
+        "by_city_fresher": dict(by_city_fresher),
+    }
+
+
+def _get_index():
+    data_path = os.environ.get("JOBS_DATA_PATH", DATA_PATH)
+    mtime = os.path.getmtime(data_path)
     with _CACHE_LOCK:
-        if _CACHE["mtime"] != mtime:
-            _CACHE["jobs"] = load(DATA_PATH)
+        if _CACHE["path"] != data_path or _CACHE["mtime"] != mtime or _CACHE["index"] is None:
+            raw_jobs = load(data_path)
+            _CACHE["path"] = data_path
             _CACHE["mtime"] = mtime
-        return _CACHE["jobs"]
+            _CACHE["raw_count"] = len(raw_jobs)
+            _CACHE["index"] = _build_index(raw_jobs)
+        return _CACHE["index"], _CACHE["raw_count"]
 
 
 @app.after_request
-def add_cors_headers(response):
+def add_headers(response):
     response.headers["Access-Control-Allow-Origin"] = "*"
     response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    if request.method == "GET" and response.status_code == 200 and request.path in ("/", "/jobs"):
+        response.headers.setdefault("Cache-Control", "public, max-age=60, s-maxage=300")
+    else:
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 
 @app.route("/health", methods=["GET"])
 def health():
-    return jsonify({"status": "ok", "total_raw": len(_get_jobs())})
+    _idx, raw_count = _get_index()
+    return jsonify({"status": "ok", "total_raw": raw_count})
 
 
 @app.route("/jobs", methods=["GET"])
@@ -75,7 +123,18 @@ def jobs_endpoint():
     except ValueError as exc:
         return jsonify({"error": f"Invalid pagination parameter: {exc}"}), 400
 
-    results = search(_get_jobs(), city=city, role_contains=q, fresher_only=fresher_only)
+    idx, _raw_count = _get_index()
+    target_city = normalize_city(city).lower() if _clean_text(city) else ""
+    if target_city:
+        bucket = idx["by_city_fresher"] if fresher_only else idx["by_city_all"]
+        results = bucket.get(target_city, [])
+    else:
+        results = idx["fresher"] if fresher_only else idx["all"]
+
+    q_clean = _clean_text(q).lower()
+    if q_clean:
+        results = [j for j in results if q_clean in _clean_text(j.get("title")).lower()]
+
     total = len(results)
     sliced = results[offset : offset + limit] if limit is not None else results[offset:]
     return jsonify({"count": len(sliced), "total": total, "jobs": sliced})

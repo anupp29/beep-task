@@ -50,6 +50,14 @@ _UP_TO_PREFIX_RE = re.compile(
 _YEARS_NUM_RE = re.compile(r"\d+(?:\.\d+)?")
 _BATCH_CONTEXT_RE = re.compile(r"\b(?:batch|passout|grad|graduate)\b")
 _CALENDAR_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+_WORD_NUMS = {
+    "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
+    "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
+    "ten": "10", "eleven": "11", "twelve": "12", "thirteen": "13",
+    "fourteen": "14", "fifteen": "15", "sixteen": "16", "seventeen": "17",
+    "eighteen": "18", "nineteen": "19", "twenty": "20",
+}
+_WORD_NUM_RE = re.compile(r"\b(?:" + "|".join(_WORD_NUMS) + r")\b")
 
 
 def _clean_text(value):
@@ -112,6 +120,9 @@ def min_years(experience):
     # Strip calendar-year references like "2025/2026 batch" so they aren't parsed as experience
     cleaned = _CALENDAR_YEAR_RE.sub("", e) if _BATCH_CONTEXT_RE.search(e) else e
 
+    # Convert spelled-out numbers ("two years", "six months") to digits
+    cleaned = _WORD_NUM_RE.sub(lambda m: _WORD_NUMS[m.group(0)], cleaned)
+
     # Convert combined "1 year 6 months" and month spans ("6-12 months", "6 months") to years
     cleaned = _YEAR_MONTH_COMBO_RE.sub(
         lambda m: f" {round(float(m.group(1)) + float(m.group(2)) / 12.0, 2)} years ",
@@ -164,7 +175,7 @@ def _canonical_url(url):
 
 
 def dedupe(jobs):
-    """Remove duplicate posts (same company+title+normalized city, or same canonical URL)."""
+    """Remove duplicate posts (same company+title+normalized city; URL fallback when fields are blank)."""
     seen_keys, seen_urls, out = set(), set(), []
     for j in jobs:
         if not isinstance(j, dict):
@@ -175,11 +186,16 @@ def dedupe(jobs):
         key = (company, title, city)
         canon_url = _canonical_url(j.get("url"))
 
-        if key in seen_keys or (canon_url and canon_url in seen_urls):
-            continue
-        seen_keys.add(key)
-        if canon_url:
+        if any(key):
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+        elif canon_url:
+            if canon_url in seen_urls:
+                continue
             seen_urls.add(canon_url)
+        else:
+            continue
         out.append(j)
     return out
 

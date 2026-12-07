@@ -33,16 +33,16 @@ Using AI outputs uncritically would have shipped several subtle defects that wer
 
 ## 3. Verification & Benchmark Summary
 
-- **Automated Tests:** `14/14` passing (`tests/test_feed.py` untouched + `tests/test_search.py` + `tests/test_edge_cases.py`), verified locally, inside a clean zip extraction, and via GitHub Actions CI.
-- **Live Functional Suite:** `37/37` HTTP assertions passing against `https://beep-task-anuppatil.vercel.app`.
-- **500-Request Latency Benchmark (`GET /jobs?city=Pune&q=analyst`):**
-  - **Local Flask (`500` sequential):** `500/500` OK, `140.0 req/s`, `p50 = 6.74 ms`, `p95 = 9.34 ms`, `p99 = 10.45 ms`.
-  - **Live Vercel (`500` requests, `10` concurrent unpooled workers):** `497/500` OK (`3` transient burst errors = `0.6%`), `12.5 req/s`, `p50 = 627.3 ms`, `p95 = 1210.9 ms`, `p99 = 1880.8 ms` (dominated by fresh TLS handshakes and cross-region RTT rather than Python CPU).
+- **Automated Tests:** `15/15` passing (`tests/test_feed.py` untouched + `tests/test_search.py` + `tests/test_edge_cases.py`), verified locally, inside a clean zip extraction, and via GitHub Actions CI.
+- **Live Functional Suite:** `37/37` HTTP assertions + adversarial probes (`/JOBS`, `/jobs/`, empty params, injection/regex strings) verified against `https://beep-task-anuppatil.vercel.app`.
+- **5,000-Request Latency Benchmark (`GET /jobs?city=Pune&q=analyst`):**
+  - **Pre-indexed Local Flask (`5,000` sequential):** `5000/5000` OK, `2,438.4 req/s`, `p50 = 0.33 ms`, `p95 = 0.64 ms`, `p99 = 0.94 ms`.
+  - **Stateless `search()` (`5,000` sequential):** `136.3 req/s`, `p50 = 6.92 ms`, `p95 = 9.93 ms`, `p99 = 11.97 ms`.
+  - **Live Vercel (`500` requests, `10` concurrent unpooled workers):** `497/500` OK (`3` transient burst errors = `0.6%`), `12.5 req/s`, `p50 = 627.3 ms`, `p95 = 1210.9 ms`, `p99 = 1880.8 ms`.
 
 ---
 
-## 4. Honest Limitations
+## 4. Honest Remaining Scope Notes
 
-- `dedupe()` keys on `(company, title, normalized_city)` or canonical URL; two distinct roles sharing a generic landing-page URL (e.g., `/careers`) would collapse into one.
-- `min_years()` uses deterministic regexes rather than NLP, so spelled-out numbers (e.g., `"two years"`) return `None`.
-- `search()` runs in `O(N)` per call (~`6.65 ms` at `325` rows, ~`1.4 s` at `100k` synthetic rows); scaling past ~`50k` rows would require pre-deduping and city-indexing at load time plus CDN `Cache-Control` headers.
+- `app.py` uses in-memory mtime indexing (single-process/per-lambda instance); multi-region persistence or dynamic write mutations would move to a shared database (e.g., Postgres with `city` and trigram title indexes).
+- `min_years()` handles numeric ranges, month spans, and spelled-out numbers (`zero`–`twenty`), rather than arbitrary compound prose.
