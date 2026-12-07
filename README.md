@@ -43,6 +43,32 @@ Tested on Python 3.12 against `data/jobs.json` (`325` raw posts -> `231` unique 
   - Returns `{"count": int, "total": int, "jobs": [...]}` sorted newest-first, with `Cache-Control: public, max-age=60, s-maxage=300` and CORS headers.
 - `GET /health` (also `/health/`): returns `{"status": "ok", "total_raw": 325}` with `Cache-Control: no-store`.
 
+### Filter & parameter examples
+
+```bash
+# 1. Default fresher feed (sorted newest-first)
+curl "https://beep-task-anuppatil.vercel.app/jobs"
+
+# 2. Filter by city + role keyword (case-insensitive)
+curl "https://beep-task-anuppatil.vercel.app/jobs?city=Pune&q=analyst"
+
+# 3. City alias & qualifier normalization (bangalore / BLR / Bengaluru, Karnataka -> Bengaluru)
+curl "https://beep-task-anuppatil.vercel.app/jobs?city=bangalore"
+curl "https://beep-task-anuppatil.vercel.app/jobs?city=Pune%20(Hybrid)"
+
+# 4. Include non-fresher roles (fresher_only=false | 0 | no)
+curl "https://beep-task-anuppatil.vercel.app/jobs?city=Mumbai&fresher_only=false"
+
+# 5. Pagination (limit > 0, offset >= 0)
+curl "https://beep-task-anuppatil.vercel.app/jobs?limit=5&offset=10"
+
+# 6. Case-insensitive path & trailing slash
+curl "https://beep-task-anuppatil.vercel.app/JOBS/?city=delhi&q=engineer&limit=3"
+
+# 7. Health check
+curl "https://beep-task-anuppatil.vercel.app/health"
+```
+
 ## Running locally
 
 ```bash
