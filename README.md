@@ -1,6 +1,6 @@
 # Beep Job Feed API
 
-Backend solution for the Beep engineering task. Fixes the three failing tests in the starter repo and exposes `search()` over a Flask API (`GET /jobs`), deployed on Vercel with GitHub Actions CI.
+Backend REST API for the Beep engineering task. Fixes the three failing tests in the starter repo and exposes `search()` over a Flask API (`GET /jobs`), deployed on Vercel with GitHub Actions CI.
 
 - **Live API:** https://beep-task-anuppatil.vercel.app/jobs?city=Pune&q=analyst
 - **Health Check:** https://beep-task-anuppatil.vercel.app/health
