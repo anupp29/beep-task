@@ -83,7 +83,7 @@ def add_headers(response):
 @app.route("/health", methods=["GET"])
 def health():
     _idx, raw_count = _get_index()
-    return jsonify({"status": "ok", "total_raw": raw_count, "indexed_count": len(_idx["all"])}
+    return jsonify({"status": "ok", "total_raw": raw_count, "indexed_count": len(_idx["all"])})
 
 
 @app.route("/jobs", methods=["GET"])
