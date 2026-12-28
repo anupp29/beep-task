@@ -73,7 +73,7 @@ def add_headers(response):
     response.headers["Access-Control-Allow-Origin"] = "*"
     response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
     response.headers["Access-Control-Allow-Headers"] = "Content-Type"
-    if request.method == "GET" and response.status_code == 200 and request.path in ("/", "/jobs"):
+    if request.method == "GET" and response.status_code == 200 and request.path in ("/", "/jobs", "/jobs/"):
         response.headers.setdefault("Cache-Control", "public, max-age=60, s-maxage=300")
     else:
         response.headers.setdefault("Cache-Control", "no-store")
