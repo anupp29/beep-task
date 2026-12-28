@@ -1,0 +1,3 @@
+abca_testing:
+  unit_tests:
+    - uv run --with-requirements requirements.txt --with pytest pytest -v
