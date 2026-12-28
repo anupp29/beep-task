@@ -5,6 +5,8 @@ import re
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 CITY_ALIASES = {
+    "vizag": "Visakhapatnam",
+
     "bangalore": "Bengaluru",
     "blr": "Bengaluru",
     "bengaluru": "Bengaluru",
