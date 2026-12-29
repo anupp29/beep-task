@@ -204,6 +204,28 @@ def fresher_feed(jobs):
     return [dict(j, city=normalize_city(j.get("city"))) for j in dedupe(jobs) if is_fresher(j)]
 
 
+def format_salary(min_lpa, max_lpa):
+    """
+    Format salary range as a string based on min_lpa and max_lpa.
+
+    Args:
+        min_lpa (float or None): Minimum salary in LPA
+        max_lpa (float or None): Maximum salary in LPA
+
+    Returns:
+        str: Formatted salary string
+    """
+    if min_lpa is None and max_lpa is None:
+        return "Not disclosed"
+    elif min_lpa is not None and max_lpa is None:
+        return f"{min_lpa} LPA"
+    elif min_lpa is None and max_lpa is not None:
+        return f"Up to {max_lpa} LPA"
+    else:
+        return f"{min_lpa}-{max_lpa} LPA"
+    return [dict(j, city=normalize_city(j.get("city"))) for j in dedupe(jobs) if is_fresher(j)]
+
+
 def search(jobs, city=None, role_contains=None, fresher_only=True):
     """Filter jobs by city, role keyword, and/or fresher status. Returns list sorted newest first."""
     results = [dict(j, city=normalize_city(j.get("city"))) for j in dedupe(jobs)]
